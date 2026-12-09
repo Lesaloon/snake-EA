@@ -9,7 +9,8 @@ nbActions = 4
 
 
 class Game:
-    def __init__(self, hauteur, largeur):
+    def __init__(self, hauteur, largeur, rng=None):
+        self.rng = rng if rng is not None else random
         self.grille = [
             [0] * hauteur for _ in range(largeur)
         ]  # la grille sous forme numérique : 0, 1 et 2 respectivement vide, serpent et fruit
@@ -34,7 +35,7 @@ class Game:
     def setFruit(self):
         if len(self.accessibles) == 0:
             return False  # la grille est pleine, la partie est finie
-        self.fruit = self.accessibles[random.randint(0, len(self.accessibles) - 1)][
+        self.fruit = self.accessibles[self.rng.randint(0, len(self.accessibles) - 1)][
             :
         ]  # on choisit une position accessible au hasard
         self.grille[self.fruit[0]][self.fruit[1]] = 2  # on actualise la grille

@@ -31,10 +31,11 @@ def _select_weighted(pool):
     return pool[-1]
 
 
-def eval(sol: Individu, gameParams):
+def eval(sol: Individu, gameParams, seeds=None):
     score = 0.0
-    for _ in range(gameParams["nbGames"]):
-        game = Game(gameParams["height"], gameParams["width"])
+    for i in range(gameParams["nbGames"]):
+        rng = None if seeds is None else random.Random(seeds[i])
+        game = Game(gameParams["height"], gameParams["width"], rng)
         while game.enCours:
             features = game.getFeatures()
             pred = numpy.argmax(sol.nn.compute(features))
@@ -57,7 +58,33 @@ def optimize(
     nbIterations,
     nn=None,
     skip_iterations=0,
+    middle_passes=1,
+    experiment_log=None,
+    game_seed_base=0,
+    residual=False,
+    gpu=False,
 ):
+    def new_network():
+        return NeuralNet(arch, middle_passes, residual)
+
+    def evaluate(population, iteration):
+        if experiment_log is not None:
+            first = game_seed_base + iteration * gameParams["nbGames"]
+            seeds = range(first, first + gameParams["nbGames"])
+            if gpu:
+                from gpu_eval import game_scores
+                if (gameParams["width"], gameParams["height"]) != (10, 10):
+                    raise ValueError("CUDA experiment requires a 10x10 board")
+                totals = game_scores(population, seeds).sum(axis=1)
+                for individual, score in zip(population, totals):
+                    individual.score = float(score) / (100 * len(seeds))
+                return
+            for individual in population:
+                eval(individual, gameParams, seeds)
+        else:
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                list(executor.map(lambda individual: eval(individual, gameParams), population))
+
     if nn is not None:
         print(
             "Démarrage de l'optimisation génétique à partir d'un modèle pré-entraîné..."
@@ -67,28 +94,27 @@ def optimize(
         )
         population = [Individu(nn, 0)]
         for i in range(1, taillePopulation):
-            population.append(Individu(NeuralNet(arch), i))
+            population.append(Individu(new_network(), i))
     else:
         print("Démarrage de l'optimisation génétique...")
         print(
             f"Paramètres : population={taillePopulation}, sélection={tailleSelection}, pc={pc}, mr={mr}, architecture={arch}, nbIterations={nbIterations}"
         )
-        population = [Individu(NeuralNet(arch), i) for i in range(taillePopulation)]
+        population = [Individu(new_network(), i) for i in range(taillePopulation)]
 
     for iteration in range(nbIterations):
         iteration += skip_iterations
         datetime_start = datetime.datetime.now()
         # Evaluation
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            futures = [
-                executor.submit(eval, individu, gameParams) for individu in population
-            ]
-            concurrent.futures.wait(futures)
+        evaluate(population, iteration)
 
         population.sort(key=lambda x: x.score, reverse=True)
         best = population[0].score
         avg = sum(ind.score for ind in population) / len(population)
-        log(iteration, best, avg, datetime_start, nbIterations)
+        if experiment_log is None:
+            log(iteration, best, avg, datetime_start, nbIterations)
+        else:
+            experiment_log(iteration + 1, best, avg)
         # Elitism: retain the top 'tailleSelection' individuals directly
         nextPopulation = population[:tailleSelection]
 
@@ -101,7 +127,7 @@ def optimize(
                 parent1 = _select_weighted(nextPopulation)
                 parent2 = _select_weighted(nextPopulation)
                 # on crée un enfant en croisant les poids et biais des deux parents
-                child = Individu(NeuralNet(arch), len(nextPopulation))
+                child = Individu(new_network(), len(nextPopulation))
                 # pour chaque couche du réseau exceptée la couche d'entrée
                 for idx, layer in enumerate(child.nn.layers[1:]):
                     for j in range(layer.size):
@@ -125,7 +151,7 @@ def optimize(
                 # on choisit un  parent pondéré par son score
                 parent = _select_weighted(nextPopulation)
                 # l'enfant est une copie du parent avec des mutations aléatoires
-                child = Individu(NeuralNet(arch), len(nextPopulation))
+                child = Individu(new_network(), len(nextPopulation))
                 parent.clone(child)
                 for idx, layer in enumerate(child.nn.layers[1:]):
                     for j in range(layer.size):
@@ -140,16 +166,12 @@ def optimize(
         # on remplace la population par la nouvelle génération
         population = nextPopulation
 
-        if (iteration + 1) % 10 == 0:
+        if experiment_log is None and (iteration + 1) % 10 == 0:
             # Sauvegarde du meilleur individu tous les 10 itérations
             population[0].nn.save(f"checkpoints/model_iter_{iteration+1}.txt")
 
     # Final evaluation of last generation to ensure returned best is up-to-date
-    with concurrent.futures.ThreadPoolExecutor() as executor:
-        futures = [
-            executor.submit(eval, individu, gameParams) for individu in population
-        ]
-        concurrent.futures.wait(futures)
+    evaluate(population, nbIterations + skip_iterations)
     population.sort(key=lambda x: x.score, reverse=True)
     print(
         f"Optimisation terminée. Score final meilleur individu = {population[0].score:.2f}"

@@ -7,7 +7,7 @@ class SnakeVue:
     def __init__(self, width, height, scale):
         self.width, self.height, self.scale = width, height, scale
         pygame.init()
-        pygame.display.set_caption("Snake")
+        pygame.display.set_caption("Snake EA")
         self.game_window = pygame.display.set_mode((width * scale, height * scale))
         self.sheet = pygame.image.load("snake.png").convert()
         self.extractSprites()

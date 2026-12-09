@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "arxiv-search": {
+      "commit": "d45087d3e7614bee900bf0ad1090b246022c5ca8",
+      "computedHash": "8fb17ba015b15f8e6a86b07c71c639bb381fac7e757d15baa37ff5248d227130",
+      "skillPath": "skills/arxiv-search/SKILL.md",
+      "source": "Lesaloon/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

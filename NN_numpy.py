@@ -39,7 +39,14 @@ class Layer:
 
 class NeuralNet:
     # Constructeur, créer chaque couche du réseau en fonction des tailles passées en paramètres, les poids et les biais seront aléatoires
-    def __init__(self, layerSizes):
+    def __init__(self, layerSizes, middle_passes=1, residual=False):
+        self.residual = residual
+        if residual and (len(layerSizes) < 4 or len(set(layerSizes[1:-1])) != 1):
+            raise ValueError("Skip connections require square middle layers")
+        self.middle_passes = middle_passes
+        if middle_passes < 1 or (middle_passes > 1 and
+                (len(layerSizes) != 4 or layerSizes[1] != layerSizes[2])):
+            raise ValueError("Repeated passes require one square middle layer")
         self.layers = [
             Layer(layerSizes[i], layerSizes[i - 1] if i >= 1 else 0)
             for i in range(len(layerSizes))
@@ -56,18 +63,22 @@ class NeuralNet:
     def compute(self, features):
         self.layers[0].outputs = features
         for i in range(1, len(self.layers)):
-            self.layers[i].compute(self.layers[i - 1].outputs)
+            layer = self.layers[i]
+            state = self.layers[i - 1].outputs
+            for _ in range(self.middle_passes if i == 2 else 1):
+                layer.compute(state)
+                if self.residual and 1 < i < len(self.layers) - 1:
+                    layer.outputs = state + 0.5 * (layer.outputs - 0.5)
+                state = layer.outputs
         return self.layers[-1].outputs
 
     def load(self, filename):
         with open(filename, "r") as file:
             lines = file.readlines()
-            file.close()
-            layerSizes = [int(size) for size in lines[0][:-1].split(" ")]
-            self.layers = [
-                Layer(layerSizes[i], layerSizes[i - 1] if i >= 1 else 0)
-                for i in range(len(layerSizes))
-            ]
+            sizes, *options = lines[0].strip().split(";")
+            options = dict(option.split("=") for option in options)
+            self.__init__([int(size) for size in sizes.split()],
+                          int(options.get("passes", 1)), options.get("residual") == "1")
             idx = 1
             for layer in self.layers[1:]:
                 layer.bias = np.array(
@@ -82,7 +93,10 @@ class NeuralNet:
 
     def save(self, filename):
         with open(filename, "w") as file:
-            file.write(" ".join([str(layer.size) for layer in self.layers]) + "\n")
+            suffix = f";passes={self.middle_passes}" if self.middle_passes > 1 else ""
+            if self.residual:
+                suffix += ";residual=1"
+            file.write(" ".join([str(layer.size) for layer in self.layers]) + suffix + "\n")
             for layer in self.layers[1:]:
                 file.write(" ".join([str(bias) for bias in layer.bias]) + "\n")
                 for weights in layer.weights:
