@@ -3,6 +3,8 @@ import argparse
 import csv
 import json
 import random
+import shutil
+from functools import partial
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,6 +24,12 @@ MODELS = {
     "C-looped": ([8, 24, 24, 4], 2),
     "D-depth-matched": ([8, 24, 24, 24, 4], 1),
 }
+ATTENTION_MODELS = {
+    "A-current": MODELS["A-current"],
+    "Directional-attention": ([12, 24, 4], 1),
+    "Directional-dense": ([20, 16, 4], 1),
+}
+ENCODERS = {"Directional-attention": "attention", "Directional-dense": "directions"}
 
 
 def assess(net):
@@ -29,11 +37,12 @@ def assess(net):
     for seed in range(100):
         game = Game(10, 10, random.Random(seed))
         while game.enCours:
-            game.direction = int(np.argmax(net.compute(game.getFeatures())))
+            game.direction = int(np.argmax(net.compute(game.getFeatures(net.normalized_distance))))
             game.refresh()
         fruit.append(game.score - 4)
 
-    observations = [Game(10, 10, random.Random(i)).getFeatures() for i in range(100)]
+    observations = [Game(10, 10, random.Random(i)).getFeatures(net.normalized_distance)
+                    for i in range(100)]
     times = []
     for _ in range(21):
         start = perf_counter_ns()
@@ -51,9 +60,15 @@ def run(job, gpu=False):
     result = directory / "result.json"
     if result.exists():
         return json.loads(result.read_text())
+    if gpu and root.name.startswith("attention-gpu-"):
+        cpu_dir = root.with_name(root.name.replace("attention-gpu-", "attention-", 1)) / directory.name
+        if (cpu_dir / "result.json").is_file():
+            for filename in ("fitness.csv", "champion.txt", "result.json"):
+                shutil.copyfile(cpu_dir / filename, directory / filename)
+            return json.loads(result.read_text())
     random.seed(seed)
     population, selection, generations, games = (40, 5, 8, 3) if pilot else (400, 50, 1000, 10)
-    arch, passes = MODELS[name]
+    arch, passes = (ATTENTION_MODELS if name in ATTENTION_MODELS else MODELS)[name]
     with (directory / "fitness.csv").open("w", buffering=1) as stream:
         writer = csv.writer(stream)
         writer.writerow(["generation", "best", "mean"])
@@ -61,7 +76,8 @@ def run(job, gpu=False):
         net = optimize(population, selection, 0.8, 2.0, arch,
                        {"nbGames": games, "height": 10, "width": 10}, generations,
                        middle_passes=passes, experiment_log=lambda *row: writer.writerow(row),
-                       game_seed_base=100000 * (seed + 1), residual=residual, gpu=gpu)
+                       game_seed_base=100000 * (seed + 1), residual=residual, gpu=gpu,
+                       encoder=ENCODERS.get(name, "raw"))
         seconds = perf_counter() - start
     net.save(directory / "champion.txt")
     record = dict(model=name, seed=seed, residual=residual,
@@ -216,7 +232,10 @@ def plot_fitness(root):
     fig, panels = plt.subplots(2, 2, sharex=True, sharey=True, figsize=(10, 6),
                                layout="constrained")
     logs = fitness_logs(root)
-    for name, ax in zip(MODELS, panels.flat):
+    models = ATTENTION_MODELS if root.name.startswith("attention-") else MODELS
+    for ax in list(panels.flat)[len(models):]:
+        ax.set_visible(False)
+    for name, ax in zip(models, panels.flat):
         if root.name.startswith("skip-") and name == "A-current":
             ax.set_visible(False)
             continue
@@ -262,7 +281,7 @@ def report(root, records, historical):
              "| Controller | Fruit/game by evolution seed (0–4) | Mean fruit | Median training s | Median decision µs |",
              "|---|---|---:|---:|---:|"]
     scores = {}
-    for name in MODELS:
+    for name in (ATTENTION_MODELS if root.name.startswith("attention-") else MODELS):
         rows = sorted((r for r in records if r["model"] == name), key=lambda r: r["seed"])
         if not rows:
             continue
@@ -285,8 +304,10 @@ def report(root, records, historical):
     lines += ["", f"Historical `model.txt`: {historical['mean_fruit']:.2f} fruit/game.",
               "", "Paired fruit/game differences (seeds 0–4):"]
     for left, right in [("B-straight", "A-current"), ("C-looped", "B-straight"),
-                        ("C-looped", "D-depth-matched")]:
-        if right not in scores:
+                        ("C-looped", "D-depth-matched"),
+                        ("Directional-attention", "Directional-dense"),
+                        ("Directional-attention", "A-current")]:
+        if right not in scores or left not in scores:
             continue
         values = [a-b for a, b in zip(scores[left], scores[right])]
         lines.append(f"- {left} minus {right}: " + ", ".join(f"{v:+.2f}" for v in values))
@@ -296,6 +317,9 @@ def report(root, records, historical):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--attention", action="store_true",
+                        help="Compare directional attention, dense directional inputs and baseline")
+    parser.add_argument("--gpu", action="store_true", help="Run population evaluation on CUDA")
     parser.add_argument("--skip", action="store_true", help="Test skips on the three deeper networks")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--gpu-queue", action="store_true",
@@ -305,6 +329,10 @@ if __name__ == "__main__":
     parser.add_argument("--watch-plots", action="store_true",
                         help="Refresh both training charts every 50 generations per seed")
     args = parser.parse_args()
+    if args.attention and (args.gpu_queue or args.skip or args.watch_plots):
+        parser.error("--attention is incompatible with --gpu-queue, --skip and --watch-plots")
+    if args.gpu and not args.attention:
+        parser.error("--gpu requires --attention; use --gpu-queue for the depth experiments")
     if args.watch_plots:
         watch_fitness()
         raise SystemExit
@@ -321,8 +349,11 @@ if __name__ == "__main__":
         with ProcessPoolExecutor(max_workers=args.workers) as pool:
             list(pool.map(help_gpu_queue, jobs))
         raise SystemExit
-    models = [name for name in MODELS if not args.skip or name != "A-current"]
-    prefix = "skip-" if args.skip else ""
+    models = [name for name in (ATTENTION_MODELS if args.attention else MODELS)
+              if not args.skip or name != "A-current"]
+    prefix = "attention-" if args.attention else "skip-" if args.skip else ""
+    if args.gpu:
+        prefix += "gpu-"
     root = Path("experiments") / (prefix + ("pilot" if args.pilot else "full"))
     if args.plot_only:
         records = [json.loads(p.read_text()) for p in root.glob("*/result.json")]
@@ -338,5 +369,5 @@ if __name__ == "__main__":
     (root / "historical.json").write_text(json.dumps(historical))
     jobs = [(root, name, seed, args.pilot, args.skip) for seed in range(5) for name in models]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        records = list(pool.map(run, jobs))
+        records = list(pool.map(partial(run, gpu=args.gpu), jobs))
     report(root, records, historical)

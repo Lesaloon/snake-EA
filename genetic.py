@@ -13,9 +13,8 @@ class Individu:
         self.score = 0.0
 
     def clone(self, cible):
-        for idx, layer in enumerate(cible.nn.layers[1:]):
-            layer.bias = self.nn.layers[idx + 1].bias.copy()
-            layer.weights = self.nn.layers[idx + 1].weights.copy()
+        for target, source in zip(cible.nn.gene_rows(), self.nn.gene_rows(), strict=True):
+            target[:] = source
 
 
 def _select_weighted(pool):
@@ -37,7 +36,7 @@ def eval(sol: Individu, gameParams, seeds=None):
         rng = None if seeds is None else random.Random(seeds[i])
         game = Game(gameParams["height"], gameParams["width"], rng)
         while game.enCours:
-            features = game.getFeatures()
+            features = game.getFeatures(sol.nn.normalized_distance)
             pred = numpy.argmax(sol.nn.compute(features))
             game.direction = int(pred)
             game.refresh()
@@ -63,12 +62,17 @@ def optimize(
     game_seed_base=0,
     residual=False,
     gpu=False,
+    encoder="raw",
 ):
+    if nn is not None:
+        encoder = nn.encoder
+
     def new_network():
-        return NeuralNet(arch, middle_passes, residual)
+        return NeuralNet(arch, middle_passes, residual, encoder,
+                         normalized_distance=nn is not None and nn.normalized_distance)
 
     def evaluate(population, iteration):
-        if experiment_log is not None:
+        if gpu or experiment_log is not None:
             first = game_seed_base + iteration * gameParams["nbGames"]
             seeds = range(first, first + gameParams["nbGames"])
             if gpu:
@@ -128,24 +132,10 @@ def optimize(
                 parent2 = _select_weighted(nextPopulation)
                 # on crée un enfant en croisant les poids et biais des deux parents
                 child = Individu(new_network(), len(nextPopulation))
-                # pour chaque couche du réseau exceptée la couche d'entrée
-                for idx, layer in enumerate(child.nn.layers[1:]):
-                    for j in range(layer.size):
-                        # bias crossover
-                        if random.random() < 0.5:
-                            layer.bias[j] = parent1.nn.layers[idx + 1].bias[j]
-                        else:
-                            layer.bias[j] = parent2.nn.layers[idx + 1].bias[j]
-                        # weights crossover
-                        for k in range(layer.weights.shape[1]):
-                            if random.random() < 0.5:
-                                layer.weights[j][k] = parent1.nn.layers[
-                                    idx + 1
-                                ].weights[j][k]
-                            else:
-                                layer.weights[j][k] = parent2.nn.layers[
-                                    idx + 1
-                                ].weights[j][k]
+                for genes, first, second in zip(child.nn.gene_rows(), parent1.nn.gene_rows(),
+                                                parent2.nn.gene_rows(), strict=True):
+                    for j in range(len(genes)):
+                        genes[j] = first[j] if random.random() < 0.5 else second[j]
                 nextPopulation.append(child)
             else:
                 # on choisit un  parent pondéré par son score
@@ -153,15 +143,10 @@ def optimize(
                 # l'enfant est une copie du parent avec des mutations aléatoires
                 child = Individu(new_network(), len(nextPopulation))
                 parent.clone(child)
-                for idx, layer in enumerate(child.nn.layers[1:]):
-                    for j in range(layer.size):
-                        # mutation du bias
+                for genes in child.nn.gene_rows():
+                    for j in range(len(genes)):
                         if random.random() < mr / 100.0:
-                            layer.bias[j] += random.gauss(0, 1)
-                        # mutation des poids
-                        for k in range(layer.weights.shape[1]):
-                            if random.random() < mr / 100.0:
-                                layer.weights[j][k] += random.gauss(0, 1)
+                            genes[j] += random.gauss(0, 1)
                 nextPopulation.append(child)
         # on remplace la population par la nouvelle génération
         population = nextPopulation

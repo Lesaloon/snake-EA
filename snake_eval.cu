@@ -1,7 +1,8 @@
 // One warp plays one 10x10 game. Cell numbers follow Game.accessibles (x*10+y).
 extern "C" __global__ void play(const double *genomes, const int *fruit_draws,
                                 int games, int genome_size, int middle_layers,
-                                int passes, int residual, int *scores) {
+                                int passes, int residual, int input_width, int hidden_width,
+                                int normalized_distance, int *scores) {
     const int lane = threadIdx.x;
     const int game = blockIdx.x % games;
     const double *weights = genomes + (blockIdx.x / games) * genome_size;
@@ -35,13 +36,33 @@ extern "C" __global__ void play(const double *genomes, const int *fruit_draws,
             state[5] = (fruit / 10 > x) - (fruit / 10 < x);
             state[6] = direction;
             const int distances[] = {y, 9-y, x, 9-x};
-            state[7] = distances[direction];
+            state[7] = normalized_distance ? distances[direction] / 9.0 : distances[direction];
+            if (input_width != 8) {
+                const double toward[] = {state[4], -state[4], -state[5], state[5]};
+                const double *scorer = weights + genome_size - 3;
+                for (int d = 0; d < 4; ++d) {
+                    if (input_width == 20) {
+                        state[8+3*d] = state[d];
+                        state[9+3*d] = toward[d];
+                        state[10+3*d] = direction == d;
+                    } else {
+                        state[8+d] = state[d]*scorer[0] + toward[d]*scorer[1]
+                                     + (direction == d)*scorer[2];
+                    }
+                }
+                if (input_width == 12) {
+                    double peak = fmax(fmax(state[8], state[9]), fmax(state[10], state[11]));
+                    double total = 0;
+                    for (int d = 8; d < 12; ++d) total += (state[d] = exp(state[d]-peak));
+                    for (int d = 8; d < 12; ++d) state[d] /= total;
+                }
+            }
         }
         __syncwarp();
         int offset = 0;
         for (int layer = 0; layer < middle_layers + 2; ++layer) {
-            int inputs = layer == 0 ? 8 : 24;
-            int outputs = layer == middle_layers + 1 ? 4 : 24;
+            int inputs = layer == 0 ? input_width : hidden_width;
+            int outputs = layer == middle_layers + 1 ? 4 : hidden_width;
             int repeats = layer == 1 ? passes : 1;
             for (int pass = 0; pass < repeats; ++pass) {
                 if (lane < outputs) {

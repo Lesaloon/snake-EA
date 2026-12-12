@@ -85,7 +85,7 @@ class Game:
         self.grille[nextStep[0]][nextStep[1]] = 1  # on ajoute la nouvelle tête
         self.serpent = [nextStep] + self.serpent
 
-    def getFeatures(self):
+    def getFeatures(self, normalized_distance=False):
         features = numpy.zeros(8)
         # obstacle directly above
         features[0] = (
@@ -149,6 +149,9 @@ class Game:
                 features[7] = float(self.serpent[0][0])
             case 3:
                 features[7] = float(self.largeur - 1 - self.serpent[0][0])
+        if normalized_distance:
+            extent = self.hauteur if self.direction < 2 else self.largeur
+            features[7] /= max(1, extent - 1)
         return features
 
     def print(self):

@@ -39,7 +39,16 @@ class Layer:
 
 class NeuralNet:
     # Constructeur, créer chaque couche du réseau en fonction des tailles passées en paramètres, les poids et les biais seront aléatoires
-    def __init__(self, layerSizes, middle_passes=1, residual=False):
+    def __init__(self, layerSizes, middle_passes=1, residual=False, encoder="raw",
+                 normalized_distance=False):
+        self.normalized_distance = normalized_distance
+        self.encoder = encoder
+        if encoder not in ("raw", "attention", "directions"):
+            raise ValueError(f"Unknown input encoder: {encoder}")
+        if encoder != "raw" and layerSizes[0] != {"attention": 12, "directions": 20}[encoder]:
+            raise ValueError(f"Wrong input width for {encoder}")
+        self.scorer = (np.array([random.uniform(-0.5, 0.5) for _ in range(3)])
+                       if encoder == "attention" else None)
         self.residual = residual
         if residual and (len(layerSizes) < 4 or len(set(layerSizes[1:-1])) != 1):
             raise ValueError("Skip connections require square middle layers")
@@ -57,11 +66,33 @@ class NeuralNet:
         for layer in self.layers[1:]:
             res = np.concatenate((res, layer.bias))
             res = np.concatenate((res, layer.weights.flatten()))
-        return res
+        return np.concatenate((res, self.scorer)) if self.scorer is not None else res
+
+    def gene_rows(self):
+        """Writable parameter views in the genetic operators' original order."""
+        for layer in self.layers[1:]:
+            for i, weights in enumerate(layer.weights):
+                yield layer.bias[i:i + 1]
+                yield weights
+        if self.scorer is not None:
+            yield self.scorer
+
+    def encode(self, features):
+        if self.encoder == "raw":
+            return features
+        # Rows: up, down, left, right. Columns: blocked, toward fruit, heading.
+        vertical, horizontal = features[4:6]
+        records = np.column_stack((features[:4], [vertical, -vertical, -horizontal, horizontal],
+                                   np.arange(4) == features[6]))
+        if self.encoder == "directions":
+            return np.concatenate((features, records.ravel()))
+        scores = records @ self.scorer
+        weights = np.exp(scores - scores.max())
+        return np.concatenate((features, weights / weights.sum()))
 
     # prend une liste de features et renvoie le vecteur de sortie (un réel par classe)
     def compute(self, features):
-        self.layers[0].outputs = features
+        self.layers[0].outputs = self.encode(features)
         for i in range(1, len(self.layers)):
             layer = self.layers[i]
             state = self.layers[i - 1].outputs
@@ -78,7 +109,8 @@ class NeuralNet:
             sizes, *options = lines[0].strip().split(";")
             options = dict(option.split("=") for option in options)
             self.__init__([int(size) for size in sizes.split()],
-                          int(options.get("passes", 1)), options.get("residual") == "1")
+                          int(options.get("passes", 1)), options.get("residual") == "1",
+                          options.get("encoder", "raw"), options.get("normalized_distance") == "1")
             idx = 1
             for layer in self.layers[1:]:
                 layer.bias = np.array(
@@ -90,15 +122,25 @@ class NeuralNet:
                         [float(size) for size in lines[idx][:-1].split(" ")]
                     )
                     idx += 1
+            if self.scorer is not None:
+                weights = [float(value) for value in lines[idx].split()]
+                if len(weights) != self.scorer.size:
+                    raise ValueError("Invalid attention scorer in checkpoint")
+                self.scorer[:] = weights
 
     def save(self, filename):
         with open(filename, "w") as file:
             suffix = f";passes={self.middle_passes}" if self.middle_passes > 1 else ""
             if self.residual:
                 suffix += ";residual=1"
+            if self.encoder != "raw":
+                suffix += f";encoder={self.encoder}"
+            if self.normalized_distance:
+                suffix += ";normalized_distance=1"
             file.write(" ".join([str(layer.size) for layer in self.layers]) + suffix + "\n")
             for layer in self.layers[1:]:
                 file.write(" ".join([str(bias) for bias in layer.bias]) + "\n")
                 for weights in layer.weights:
                     file.write(" ".join([str(weight) for weight in weights]) + "\n")
-            file.close()
+            if self.scorer is not None:
+                file.write(" ".join(map(str, self.scorer)) + "\n")

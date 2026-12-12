@@ -63,7 +63,7 @@ while True:
             if event.type == pygame.QUIT:
                 pygame.quit()
         pred = np.argmax(
-            nn.compute(game.getFeatures())
+            nn.compute(game.getFeatures(nn.normalized_distance))
         )  # on extrait les features de la partie, et on demande au réseau quelle direction choisir
         game.direction = int(pred)  # on joue la direction choisie par le réseau
         game.refresh()
