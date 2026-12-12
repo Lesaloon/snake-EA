@@ -2,7 +2,11 @@
 
 This project trains a Snake-playing agent using a simple neural network evolved with a genetic algorithm (no backprop, just evolution).
 
-**[Watch the 100×100 replay (48 seconds)](docs/results/grid-transfer-100.mp4)** — the generation-500 model plays a complete game after training only on 10×10. The bright tip is the head; the coral ring marks the fruit. This is seed 0: **171 fruit in 22,066 moves**, shown in time-lapse.
+## 100x100 replay
+
+The generation-500 model plays a complete game after training only on 10×10. The bright tip is the head; the coral ring marks the fruit. This is seed 0: **171 fruit in 22,066 moves**, shown in a 48-second time-lapse.
+
+![Time-lapse of the generation-500 snake collecting 171 fruit on a 100×100 board](docs/results/grid-transfer-100.gif)
 
 ## Experiments
 
@@ -10,37 +14,37 @@ This project trains a Snake-playing agent using a simple neural network evolved 
 
 A network with one 24-neuron hidden layer averaged **18.43 fruit/game** on 10×10 but only **0.53** on 15×15 across the same 30 seeds.
 
-[Watch: Training and first transfer test](docs/results/baseline.mp4)
+![Training and first transfer test](docs/results/baseline.gif)
 
 ### Deeper networks and repeated layers
 
 We compared the original network, one extra layer, the same layer applied twice, and two independent layers. All four averaged under 0.14 fruit/game in the eight-generation pilot. Only 12 of 20 full runs finished by the cutoff, so there’s no clear depth winner.
 
-[Watch: Four architectures compared](docs/results/architecture.mp4)
+![Four architectures compared](docs/results/architecture.gif)
 
 ### Skip connections
 
 Letting a layer add a correction to its input improved the looped model on all three matched full-run seeds. The standout was a **straight** layer with a skip: one champion cleared 10×10 in **73 of 100 games**. Nine of 15 full runs finished.
 
-[Watch: What changed with a skip](docs/results/skip.mp4)
+![What changed with a skip](docs/results/skip.gif)
 
 ### Directional inputs and attention
 
 Across five full training seeds, the original architecture averaged **25.01** fruit/game, learned attention over directions averaged **45.43**, and feeding the directional cues directly to the network averaged **50.38**. Attention beat the direct-input model on two of five seeds.
 
-[Watch: How the snake chooses a direction](docs/results/directional.mp4)
+![How the snake chooses a direction](docs/results/directional.gif)
 
 ### CPU vs. GPU training
 
 Six matched generations took **55.33 s on CPU** and **1.94 s with CUDA** (28.5× faster in this warm-kernel benchmark). The fitness traces and final weights matched.
 
-[Watch: What the GPU accelerated](docs/results/gpu-timing.mp4)
+![What the GPU accelerated](docs/results/gpu-timing.gif)
 
 ### Transfer to larger grids
 
 We changed forward wall distance from a cell count to a fraction between 0 and 1, then continued training on 10×10. On 100×100, mean fruit/game rose from **0** with the original model to **19.03** at generation 200 and **119.97** at generation 500.
 
-[Watch: 100×100 gameplay and explanation](docs/results/grid-transfer-100.mp4)
+[Back to the 100×100 replay](#100x100-replay)
 
 **Grid-transfer results:** mean fruit per game, using the same 30 evaluation seeds (0–29) for every checkpoint and board size.
 
