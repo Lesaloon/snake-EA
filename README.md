@@ -6,14 +6,41 @@ This project trains a Snake-playing agent using a simple neural network evolved 
 
 ## Experiments
 
-| Experiment | What we learned | Captioned video |
-|---|---|---|
-| Original 10×10 controller | A network with one 24-neuron hidden layer learned to collect fruit. Its saved weights averaged **18.43 fruit/game** on 10×10 but only **0.53** on 15×15 across the same 30 seeds. | [Training and first transfer test](docs/results/baseline.mp4) |
-| Deeper networks and repeated layers | We compared the original network, one extra layer, the same layer applied twice, and two independent layers. All four averaged under 0.14 fruit/game in the eight-generation pilot. Only 12 of 20 full runs finished by the cutoff, so there’s no clear depth winner. | [Four architectures compared](docs/results/architecture.mp4) |
-| Skip connections | Letting a layer add a correction to its input improved the looped model on all three matched full-run seeds. The standout was a **straight** layer with a skip: one champion cleared 10×10 in **73 of 100 games**. Nine of 15 full runs finished. | [What changed with a skip](docs/results/skip.mp4) |
-| Directional inputs and attention | After a short pilot, five full training seeds averaged **25.01** fruit/game for the original architecture, **45.43** with learned attention over directions, and **50.38** with the directional cues fed directly to the network. Attention beat the direct-input model on two of five seeds. | [How the snake chooses a direction](docs/results/directional.mp4) |
-| CPU vs. GPU training | Six matched generations took **55.33 s on CPU** and **1.94 s with CUDA** (28.5× faster in this warm-kernel benchmark). The fitness traces and final weights matched. | [What the GPU accelerated](docs/results/gpu-timing.mp4) |
-| Transfer to larger grids | We changed forward wall distance from a cell count to a fraction between 0 and 1, then continued training on 10×10. On 100×100, mean fruit/game rose from **0** with the original model to **19.03** at generation 200 and **119.97** at generation 500. | [100×100 gameplay and explanation](docs/results/grid-transfer-100.mp4) |
+### Original 10×10 controller
+
+A network with one 24-neuron hidden layer averaged **18.43 fruit/game** on 10×10 but only **0.53** on 15×15 across the same 30 seeds.
+
+[Watch: Training and first transfer test](docs/results/baseline.mp4)
+
+### Deeper networks and repeated layers
+
+We compared the original network, one extra layer, the same layer applied twice, and two independent layers. All four averaged under 0.14 fruit/game in the eight-generation pilot. Only 12 of 20 full runs finished by the cutoff, so there’s no clear depth winner.
+
+[Watch: Four architectures compared](docs/results/architecture.mp4)
+
+### Skip connections
+
+Letting a layer add a correction to its input improved the looped model on all three matched full-run seeds. The standout was a **straight** layer with a skip: one champion cleared 10×10 in **73 of 100 games**. Nine of 15 full runs finished.
+
+[Watch: What changed with a skip](docs/results/skip.mp4)
+
+### Directional inputs and attention
+
+Across five full training seeds, the original architecture averaged **25.01** fruit/game, learned attention over directions averaged **45.43**, and feeding the directional cues directly to the network averaged **50.38**. Attention beat the direct-input model on two of five seeds.
+
+[Watch: How the snake chooses a direction](docs/results/directional.mp4)
+
+### CPU vs. GPU training
+
+Six matched generations took **55.33 s on CPU** and **1.94 s with CUDA** (28.5× faster in this warm-kernel benchmark). The fitness traces and final weights matched.
+
+[Watch: What the GPU accelerated](docs/results/gpu-timing.mp4)
+
+### Transfer to larger grids
+
+We changed forward wall distance from a cell count to a fraction between 0 and 1, then continued training on 10×10. On 100×100, mean fruit/game rose from **0** with the original model to **19.03** at generation 200 and **119.97** at generation 500.
+
+[Watch: 100×100 gameplay and explanation](docs/results/grid-transfer-100.mp4)
 
 **Grid-transfer results:** mean fruit per game, using the same 30 evaluation seeds (0–29) for every checkpoint and board size.
 
